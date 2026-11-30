@@ -1,0 +1,159 @@
+menu "p64"
+
+    menu "Development seeds (never set in a release build)"
+
+        config P64_DEV_WIFI_SSID
+            string "Wi-Fi SSID seeded into NVS when none is stored"
+            default ""
+            help
+                Development convenience: when NVS holds no Wi-Fi credentials at boot,
+                these are stored as if entered in the setup portal. Leave empty in
+                releases. Put real values only in the git-ignored sdkconfig.secrets
+                (see sdkconfig.secrets.example).
+
+        config P64_DEV_WIFI_PASSWORD
+            string "Wi-Fi password seeded into NVS when none is stored"
+            default ""
+
+    endmenu
+
+    menu "microSD card"
+
+        config P64_SD_PIN_CLK
+            int "SD CLK GPIO"
+            default 1
+        config P64_SD_PIN_CMD
+            int "SD CMD GPIO"
+            default 44
+        config P64_SD_PIN_D0
+            int "SD D0 GPIO"
+            default 17
+
+        config P64_SD_FREQ_KHZ
+            int "SD bus clock (kHz)"
+            range 400 40000
+            default 20000
+            help
+                SDMMC 1-bit. The host has its own DMA; card traffic never disturbed the
+                panel in the hardware tests.
+
+    endmenu
+
+    menu "Testing"
+
+        config P64_TEST_HOOKS
+            bool "Fault-injection hooks (test build only)"
+            default n
+            help
+                Adds GET and POST /api/v1/test and the seams they drive: boot as if no
+                card had mounted, withhold the time, hold the Makapix worker, panic,
+                reset abruptly. For the device suite's `hooks` lane
+                (docs/testing-strategy/infrastructure.md). Never set in a release:
+                build with -DP64_TEST=ON, which also marks the version "+test".
+
+    endmenu
+
+    menu "Inputs"
+
+        config P64_BOOT_GPIO
+            int "BOOT button GPIO"
+            default 0
+            help
+                Held for 10 s at power-on: factory reset (spec 9).
+
+        config P64_IMU_ROTATION_SIGN
+            int "Auto-rotation direction (1 or -1)"
+            default 1
+            range -1 1
+            help
+                Which way the picture's rotation grows as the gravity angle in the IMU's
+                board plane grows. Depends on how the IMU is mounted; verify by turning
+                the panel 90 degrees clockwise after calibrating upright: the picture
+                must stay upright. Flip the sign when it turns the other way.
+
+        config P64_ENCODERS
+            bool "Rotary encoders (p64b) on the GPIO socket"
+            default y
+            help
+                Two Adafruit 5880 seesaw rotary encoders chained on the controller's 4-pin
+                JST-SH GPIO socket (docs/hardware/encoders-soldered.md). A board that does
+                not answer is logged once and polled again every 5 s, so p64a (no encoders)
+                runs the same firmware.
+
+        config P64_I2C_EXT_SDA
+            int "External I2C SDA GPIO (the GPIO socket's pin 1)"
+            depends on P64_ENCODERS
+            default 45
+        config P64_I2C_EXT_SCL
+            int "External I2C SCL GPIO (the GPIO socket's pin 2)"
+            depends on P64_ENCODERS
+            default 46
+        config P64_ENCODER_A_ADDRESS
+            hex "Knob A seesaw address"
+            depends on P64_ENCODERS
+            default 0x36
+            help
+                The unmodified board. Knob B is the board with the A0 jumper bridged (0x37;
+                A1 gives 0x38, A2 0x3A).
+        config P64_ENCODER_B_ADDRESS
+            hex "Knob B seesaw address"
+            depends on P64_ENCODERS
+            default 0x37
+
+    endmenu
+
+    menu "Updates"
+
+        config P64_OTA_GITHUB_REPO
+            string "GitHub repository (owner/name) whose releases carry the firmware"
+            default "fabkury/p64"
+        config P64_OTA_ASSET
+            string "Release asset name of the firmware image"
+            default "p64-firmware.bin"
+            help
+                The release must also carry <asset>.sha256 ("<hex>  <asset>"), made by
+                tools/release_assets.py. The tag is v<MAJOR.MINOR.PATCH>.
+
+    endmenu
+
+    menu "Sensors"
+
+        config P64_I2C_SDA
+            int "I2C SDA GPIO (SHTC3, IMU, RTC)"
+            default 47
+        config P64_I2C_SCL
+            int "I2C SCL GPIO"
+            default 48
+
+    endmenu
+
+    menu "Makapix Club"
+
+        config P64_MAKAPIX_HOST
+            string "API host"
+            default "makapix.club"
+            help
+                Provisioning, credentials, the promoted feed and the player RPC live at
+                https://<host>/api; the MQTT broker at <host>:P64_MAKAPIX_MQTT_PORT.
+                "development.makapix.club" is the server team's staging environment.
+
+        config P64_MAKAPIX_VAULT_HOST
+            string "Artwork file host"
+            default "vault.makapix.club"
+
+        config P64_MAKAPIX_VAULT_TLS
+            bool "Download artworks over HTTPS"
+            default n
+            help
+                The server offers the file store over plain HTTP for players
+                (docs/player/displaying-artwork.md) because the files are public and a
+                TLS session costs the ESP32 tens of kilobytes of internal RAM. Downloads
+                are checked against Content-Length and decoded before use either way.
+
+        config P64_MAKAPIX_MQTT_PORT
+            int "MQTT broker port"
+            default 8883
+
+    endmenu
+
+endmenu
