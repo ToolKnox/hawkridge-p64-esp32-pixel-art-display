@@ -1,0 +1,195 @@
+menu "p64"
+
+    config P64_MAX_BRIGHTNESS
+        int "Maximum panel brightness (0-255)"
+        range 0 255
+        default 255
+        help
+            Global cap applied to every scene. Lower it (for example to 64) when
+            the board is powered from a laptop USB port only: a full-white panel
+            at 255 draws close to the panel's 15 W rating and will brown out a
+            weak supply.
+
+    menu "Wi-Fi and time"
+
+        config P64_WIFI_SSID
+            string "Wi-Fi network name (SSID)"
+            default ""
+            help
+                Leave empty to run without Wi-Fi (the clock then shows --:--).
+                Do not put real credentials in sdkconfig.defaults: use the
+                git-ignored sdkconfig.secrets (see sdkconfig.secrets.example).
+
+        config P64_WIFI_PASSWORD
+            string "Wi-Fi password"
+            default ""
+
+        config P64_NTP_SERVER
+            string "NTP server"
+            default "pool.ntp.org"
+
+        config P64_TZ
+            string "Timezone (POSIX TZ string)"
+            default "EST5EDT,M3.2.0,M11.1.0"
+            help
+                POSIX rule for local time, e.g. "EST5EDT,M3.2.0,M11.1.0" (New York),
+                "<-03>3" (Sao Paulo), "WET0WEST,M3.5.0/1,M10.5.0" (Lisbon),
+                "CET-1CEST,M3.5.0,M10.5.0/3" (Berlin).
+
+    endmenu
+
+    menu "Makapix Club"
+
+        config P64_MAKAPIX_ENABLE
+            bool "Fetch promoted artwork from Makapix Club"
+            default y
+            help
+                The device asks makapix.club for a random promoted GIF that fits
+                the panel and plays it as soon as it has downloaded, then a fresh
+                one every slot. Off: only the startup GIF from the microSD card
+                plays (and web requests).
+
+        config P64_MAKAPIX_HOST
+            string "Makapix Club host"
+            default "makapix.club"
+
+        config P64_MAKAPIX_MAX_DIMENSION
+            int "Largest artwork side to ask for (pixels)"
+            range 8 512
+            default 64
+            help
+                The rotation asks Makapix Club for GIFs no wider or taller than
+                this (width_max/height_max in the query). 64 is the panel size:
+                no scaling. Larger values exercise the box-average downscaler
+                (128 doubles the decode work per frame); the panel still shows
+                64x64.
+
+        config P64_MAKAPIX_MAX_BYTES
+            int "Largest GIF file to download (bytes)"
+            range 4096 4194304
+            default 1048576
+            help
+                Downloads land in PSRAM; this cap keeps a huge file from eating it.
+
+    endmenu
+
+    menu "GIF show"
+
+        config P64_GIF_DWELL_S
+            int "Seconds each GIF stays on screen"
+            range 1 3600
+            default 30
+
+        config P64_GIF_MAX_SPEED
+            bool "Ignore frame delays (frame-rate test)"
+            default n
+            help
+                Plays every frame as fast as the panel accepts frames instead of
+                honouring the delay stored in the GIF.
+
+        config P64_SHOW_FPS
+            bool "Show the delivered frame rate top-right"
+            default n
+
+    endmenu
+
+    menu "Web control"
+
+        config P64_WEB_ENABLE
+            bool "HTTP server for on-demand playback (p64.local)"
+            default y
+            help
+                GET or POST /play?post=<Makapix post URL or sqid> or /play?url=<GIF URL>,
+                with an optional seconds=N, queues a GIF for playback; /stop ends it;
+                /status reports; / is a form. Announced over mDNS as <hostname>.local.
+
+        config P64_WEB_HOSTNAME
+            string "mDNS hostname (without .local)"
+            default "p64"
+
+        config P64_WEB_PORT
+            int "HTTP port"
+            range 1 65535
+            default 80
+
+        config P64_WEB_DEFAULT_SECONDS
+            int "Default playback time of a requested GIF (seconds)"
+            range 0 604800
+            default 60
+            help
+                Used when the request carries no seconds parameter. 0 means the GIF
+                stays up until the next request or /stop.
+
+        config P64_WEB_MAX_BYTES
+            int "Largest requested GIF file (bytes)"
+            range 4096 8388608
+            default 4194304
+            help
+                Requested files land in PSRAM; larger ones are refused.
+
+        config P64_WEB_MAX_DIMENSION
+            int "Largest requested GIF width or height (pixels)"
+            range 64 2048
+            default 512
+            help
+                The decoder keeps a width x height x 3 byte canvas in PSRAM and the
+                scaler averages the frame down to the panel; very large frames also
+                take long to decode.
+
+    endmenu
+
+    menu "microSD card"
+
+        config P64_SD_ENABLE
+            bool "Mount the microSD card (GIF files in its root)"
+            default y
+            help
+                SDMMC 1-bit bus, FAT file system at /sdcard. The web control lists,
+                uploads, deletes and plays the .gif files in the card's root.
+
+        config P64_SD_PIN_CLK
+            int "SD CLK GPIO"
+            default 1
+        config P64_SD_PIN_CMD
+            int "SD CMD GPIO"
+            default 44
+        config P64_SD_PIN_D0
+            int "SD D0 GPIO"
+            default 17
+
+        config P64_SD_FREQ_KHZ
+            int "SD bus clock (kHz)"
+            range 400 40000
+            default 20000
+            help
+                The SDMMC host has its own DMA, but its transfers share the memory bus
+                with the panel's DMA stream; lower this if the panel ever stalls
+                during card traffic.
+
+        config P64_SD_FORMAT_IF_MOUNT_FAILED
+            bool "Format the card (FAT32) when it does not mount"
+            default y
+            help
+                Erases a card that has no FAT file system (for example exFAT) and
+                creates one, on the first failed mount.
+
+    endmenu
+
+    config P64_DEBUG_ENDPOINTS
+        bool "Debug endpoints: /debug, /debug/dma, /debug/stress, /debug/reboot"
+        default y
+        help
+            Panel DMA health and timing, live GDMA priority of the panel's channel,
+            an on-demand run of the download speed test (a heavy TLS load, about
+            12 MB per pass) and a reboot. For bus-contention experiments; anyone on
+            the LAN can call them, like every other endpoint.
+
+    config P64_SPEEDTEST
+        bool "Run a download speed test 45 s after boot (results in the log)"
+        default n
+        help
+            Downloads a few MB from a CDN over HTTPS and HTTP and several Makapix
+            artworks while the show keeps running, and logs application-level
+            throughput. A test aid, not for normal use.
+
+endmenu
