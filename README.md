@@ -105,6 +105,7 @@ More: the owner's guide in the upstream project (https://github.com/fabkury/p64/
 
 ## Bill of Material and build guide (PDF)
 
+- **Bill of Material (web page):** [open in the browser](https://toolknox.github.io/hawkridge-p64-esp32-pixel-art-display/bill-of-material.html) - click straight through to each part.
 - [Bill of Material (PDF)](docs/64x64%20Pixel%20Art%20LED%20Desk%20Display%20%28ESP32-S3%29%20-%20remix%20of%20p64%20-%20Bill%20of%20Material.pdf) - every part to buy, with shop links.
 - [Build Guide (PDF)](docs/64x64%20Pixel%20Art%20LED%20Desk%20Display%20%28ESP32-S3%29%20-%20remix%20of%20p64%20-%20Build%20Guide.pdf)
 
