@@ -1,0 +1,129 @@
+# p64 firmware release (2026-10-19, firmware/docs/release-build.md).
+#
+# Pushing a tag v<MAJOR.MINOR.PATCH> builds the public firmware (no private area, no
+# sdkconfig.secrets: the same image CI builds on every push) in the espressif/idf
+# container, checks the size budgets, collects the release assets with
+# tools/release_assets.py and publishes them as a GitHub release of that tag. The
+# device's updater looks for p64-firmware.bin and its .sha256 there; the other files
+# are what a USB flash needs (docs/flash-firmware.md, docs/web-flasher/).
+#
+# The tag must equal "v" + PROJECT_VER in firmware/CMakeLists.txt, or the job fails
+# before building. A tag with a suffix (v0.3.0-rc1) becomes a pre-release, which the
+# updater ignores (it asks GitHub for the latest release) and the web flasher labels.
+#
+# The build runs in the ESP-IDF container, which has no gh CLI, so the assets travel
+# as a workflow artifact to a plain runner that publishes them. A release created with
+# GITHUB_TOKEN raises no "release" event for other workflows, so the Pages deployment
+# is called from here as the last job.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  # The host tests gate a release too (until 2026-11-11 only pushes to main ran them).
+  host:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain and Pillow
+        run: |
+          apt-get update -qq && apt-get install -y -qq g++ > /dev/null
+          . "$IDF_PATH/export.sh" > /dev/null
+          python -m pip install -q pillow
+      - name: Host tests (ASan, UBSan, -Werror)
+        working-directory: firmware
+        run: |
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh" > /dev/null
+          idf.py reconfigure > /dev/null
+          python tests/host/run.py --sanitize --werror
+
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag matches PROJECT_VER
+        working-directory: firmware
+        run: python3 tools/release_assets.py --check-tag "${GITHUB_REF_NAME}" --only-check
+      - name: Build the public firmware
+        working-directory: firmware
+        run: |
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh" > /dev/null
+          idf.py build
+      - name: Size budgets
+        working-directory: firmware
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python tools/check_size.py
+      - name: No test hook in a release
+        working-directory: firmware
+        run: |
+          ! grep -q '^CONFIG_P64_TEST_HOOKS=y' sdkconfig
+          ! grep -a -q '/api/v1/test' build/p64.bin
+      - name: Collect the release assets
+        working-directory: firmware
+        run: python3 tools/release_assets.py --check-tag "${GITHUB_REF_NAME}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: firmware/build/release/
+          if-no-files-found: error
+
+  publish:
+    needs: [build, host]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-assets
+          path: release
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          # Hand-written notes in docs/releases/<tag>.md when present; otherwise the flashing
+          # links followed by GitHub's generated notes.
+          if [ -f "docs/releases/$TAG.md" ]; then
+            cp "docs/releases/$TAG.md" notes.md
+            generate=""
+          else
+            {
+              echo "Flash it from the browser: https://fabkury.github.io/p64/web-flasher/"
+              echo "Or from the command line: https://github.com/fabkury/p64/blob/main/docs/flash-firmware.md"
+              echo "Devices already running p64 install this release from their Update page."
+              echo
+            } > notes.md
+            generate="--generate-notes"
+          fi
+          cd release
+          ls -l
+          gh release create "$TAG" --title "p64 $TAG" --notes-file ../notes.md $generate $prerelease \
+            p64-firmware.bin p64-firmware.bin.sha256 bootloader.bin partition-table.bin ota_data_initial.bin \
+            flash_args SHA256SUMS
+
+  pages:
+    needs: publish
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
